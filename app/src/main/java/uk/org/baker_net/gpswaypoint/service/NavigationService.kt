@@ -172,7 +172,7 @@ class NavigationService : Service() {
     var isTracking = false
         private set
 
-    /** Cumulative distance travelled during the current recording in metres. */
+    /** Distance travelled since tracking or recording (whichever was last) started, metres. */
     var elapsedDistanceM: Float = 0f
         private set
 
@@ -197,8 +197,8 @@ class NavigationService : Service() {
     private val trackPoints = mutableListOf<TrackPoint>()
     private var lastRecordedLocation: Location? = null
 
-    /** Previous fix of the current recording, used to accumulate elapsed distance. */
-    private var recordingLastLocation: Location? = null
+    /** Previous fix of the current session, used to accumulate elapsed distance. */
+    private var distanceLastLocation: Location? = null
 
     private lateinit var locationManager: LocationManager
 
@@ -270,6 +270,8 @@ class NavigationService : Service() {
             // A recording already owns the session totals and HR connection
             if (!isRecording) {
                 resetStats()
+                elapsedDistanceM = 0f
+                distanceLastLocation = null
                 startHeartRateMonitor()
             }
             isTracking = true
@@ -377,10 +379,12 @@ class NavigationService : Service() {
             statsLastLocation = location
 
             // Accumulate elapsed distance, measured only between fixes that
-            // belong to the current recording
+            // belong to the current session
+            if (isTracking || isRecording) {
+                elapsedDistanceM += distanceLastLocation?.distanceTo(location) ?: 0f
+                distanceLastLocation = location
+            }
             if (isRecording) {
-                elapsedDistanceM += recordingLastLocation?.distanceTo(location) ?: 0f
-                recordingLastLocation = location
                 maybeRecordTrackPoint(location)
             }
 
@@ -625,7 +629,7 @@ class NavigationService : Service() {
         trackPoints.clear()
         elapsedDistanceM = 0f
         lastRecordedLocation = null
-        recordingLastLocation = null
+        distanceLastLocation = null
         resetStats()
         isRecording = true
         if (!isTracking) {

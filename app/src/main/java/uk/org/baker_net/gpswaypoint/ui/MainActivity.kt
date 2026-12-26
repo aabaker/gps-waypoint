@@ -400,7 +400,7 @@ class MainActivity : AppCompatActivity() {
                     getString(R.string.gps_tracking_satellites, state.satelliteCount)
                 else -> "--"
             }
-            binding.tvElapsed.text = if (state.isRecording) GeoUtils.formatDistance(state.elapsedDistanceM, currentUnits) else "--"
+            binding.tvElapsed.text = if (state.isTracking || state.isRecording) GeoUtils.formatDistance(state.elapsedDistanceM, currentUnits) else "--"
             binding.tvHeartRate.text = state.heartRateBpm
                 ?.let { "$it bpm" }
                 ?: getString(R.string.hr_not_connected)

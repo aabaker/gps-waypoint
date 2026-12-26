@@ -185,6 +185,7 @@ class NavigationViewModel(application: Application) : AndroidViewModel(applicati
         _locationState.postValue(
             LocationState(
                 isRecording = svc?.isRecording ?: false,
+                isTracking = svc?.isTracking ?: false,
                 gpsAccuracy = svc?.gpsAccuracy,
                 locationEnabled = svc?.locationEnabled ?: true,
                 satelliteCount = svc?.satelliteCount,
