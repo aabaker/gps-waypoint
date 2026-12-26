@@ -157,11 +157,21 @@ class MainActivity : AppCompatActivity() {
         currentUnits = preferencesRepository.getUnitSystem()
     }
 
+    override fun onPause() {
+        // Runs before the file picker or another screen causes us to unbind
+        navigationService?.keepAlive()
+        super.onPause()
+    }
+
     override fun onStop() {
         super.onStop()
         if (serviceBound) {
             unbindService(serviceConnection)
             serviceBound = false
+            // onServiceDisconnected is not called for an explicit unbind, and
+            // the service may be destroyed now, so drop our references
+            navigationService = null
+            viewModel.service = null
         }
     }
 

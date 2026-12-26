@@ -255,16 +255,21 @@ class NavigationService : Service() {
 
     override fun onDestroy() {
         Log.d(TAG, "Service destroyed")
-        releaseWakeLock()
-        if (!isTracking && !isRecording) {
-            unregisterReceiver(locationModeReceiver)
+        onStateChanged = null
+        // Don't lose an in-progress recording
+        if (isRecording) {
+            isRecording = false
+            saveTcx()
         }
+        // Stops GPS, compass, HR monitor, tick timer and wake lock
+        stopTracking()
+        unregisterReceiver(locationModeReceiver)
         super.onDestroy()
     }
 
     fun startTracking() {
         if (!isTracking) {
-            startForeground(NOTIFICATION_ID, buildNotification("Initialising…"))
+            enterForeground()
             acquireWakeLock()
             startGps()
             // A recording already owns the session totals and HR connection
@@ -294,6 +299,26 @@ class NavigationService : Service() {
         handler.removeCallbacks(tickRunnable)
         releaseWakeLock()
         leaveForeground()
+    }
+
+    /**
+     * Re-asserts the started and foreground state if a session is active, in
+     * case it has been lost. Call while the app is still in the foreground.
+     */
+    fun keepAlive() {
+        if (isTracking || isRecording) {
+            enterForeground()
+            updateNotification()
+        }
+    }
+
+    /**
+     * Marks the service as started (not merely bound), so that it survives the
+     * activity unbinding, then promotes it to the foreground.
+     */
+    private fun enterForeground() {
+        ContextCompat.startForegroundService(this, Intent(this, NavigationService::class.java))
+        startForeground(NOTIFICATION_ID, buildNotification("Initialising…"))
     }
 
     /**
@@ -633,7 +658,7 @@ class NavigationService : Service() {
         resetStats()
         isRecording = true
         if (!isTracking) {
-            startForeground(NOTIFICATION_ID, buildNotification("Initialising…"))
+            enterForeground()
             acquireWakeLock()
             startGps()
             startHeartRateMonitor()

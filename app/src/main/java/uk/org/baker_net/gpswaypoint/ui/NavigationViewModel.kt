@@ -68,8 +68,18 @@ class NavigationViewModel(application: Application) : AndroidViewModel(applicati
         set(value) {
             field = value
             value?.onStateChanged = { refreshState() }
+            value?.let { svc -> pendingWaypoints?.let { applyWaypoints(svc, it) } }
             refreshState()
         }
+
+    /** Waypoints parsed while no service was bound, applied on the next bind. */
+    private var pendingWaypoints: List<Waypoint>? = null
+
+    private fun applyWaypoints(svc: NavigationService, waypoints: List<Waypoint>) {
+        pendingWaypoints = null
+        svc.startTracking()
+        svc.loadWaypoints(waypoints)
+    }
 
     // -------------------------------------------------------------------------
     // GPX loading
@@ -99,9 +109,11 @@ class NavigationViewModel(application: Application) : AndroidViewModel(applicati
                     _toastMessage.postValue("No waypoints found in GPX file")
                     return@launch
                 }
+		/* service can be null if the async bindService hasn't yet completed */
                 withContext(Dispatchers.Main) {
-                    service?.startTracking()
-                    service?.loadWaypoints(waypoints)
+                    val svc = service
+                    if (svc != null) applyWaypoints(svc, waypoints)
+                    else pendingWaypoints = waypoints
                 }
                 _toastMessage.postValue("Loaded ${waypoints.size} waypoints")
             } catch (e: Exception) {
@@ -194,8 +206,8 @@ class NavigationViewModel(application: Application) : AndroidViewModel(applicati
             )
         )
 
-        if (svc?.hrMonitorName != lastHrMonName) {
-            val name = svc?.hrMonitorName
+        if (svc != null && svc.hrMonitorName != lastHrMonName) {
+            val name = svc.hrMonitorName
             _toastMessage.postValue(if (name == null) "HR Monitor Disconnected" else "$name connected")
             lastHrMonName = name
         }
