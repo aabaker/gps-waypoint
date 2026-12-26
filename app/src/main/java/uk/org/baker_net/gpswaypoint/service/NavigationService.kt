@@ -197,6 +197,9 @@ class NavigationService : Service() {
     private val trackPoints = mutableListOf<TrackPoint>()
     private var lastRecordedLocation: Location? = null
 
+    /** Previous fix of the current recording, used to accumulate elapsed distance. */
+    private var recordingLastLocation: Location? = null
+
     private lateinit var locationManager: LocationManager
 
     /** Partial wake lock held while tracking/recording; null when not held. */
@@ -261,11 +264,14 @@ class NavigationService : Service() {
 
     fun startTracking() {
         if (!isTracking) {
-            resetStats()
             startForeground(NOTIFICATION_ID, buildNotification("Initialising…"))
             acquireWakeLock()
             startGps()
-            startHeartRateMonitor()
+            // A recording already owns the session totals and HR connection
+            if (!isRecording) {
+                resetStats()
+                startHeartRateMonitor()
+            }
             isTracking = true
             handler.post(tickRunnable)
         }
@@ -360,7 +366,6 @@ class NavigationService : Service() {
          *         appends a [TrackPoint] if recording.
          */
         override fun onLocationChanged(location: Location) {
-            val prev = lastLocation
             lastLocation = location
             gpsAccuracy = location.accuracy
             lastGpsTime = timeSource.markNow()
@@ -371,13 +376,12 @@ class NavigationService : Service() {
             )
             statsLastLocation = location
 
-            // Accumulate elapsed distance
-            if (prev != null) {
-                val delta = prev.distanceTo(location).toDouble()
-                if (isRecording) {
-                    elapsedDistanceM += delta.toFloat()
-                    maybeRecordTrackPoint(location)
-                }
+            // Accumulate elapsed distance, measured only between fixes that
+            // belong to the current recording
+            if (isRecording) {
+                elapsedDistanceM += recordingLastLocation?.distanceTo(location) ?: 0f
+                recordingLastLocation = location
+                maybeRecordTrackPoint(location)
             }
 
             // Auto-advance waypoint if within arrival radius
@@ -621,6 +625,7 @@ class NavigationService : Service() {
         trackPoints.clear()
         elapsedDistanceM = 0f
         lastRecordedLocation = null
+        recordingLastLocation = null
         resetStats()
         isRecording = true
         if (!isTracking) {
