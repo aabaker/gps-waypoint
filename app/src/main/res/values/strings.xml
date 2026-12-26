@@ -29,6 +29,21 @@
     <string name="menu_map">Map View</string>
     <string name="menu_preferences">Preferences</string>
 
+    <string name="menu_status">Status</string>
+
+    <!-- Status screen -->
+    <string name="status_title">Status</string>
+    <string name="status_hr_name">Heart rate monitor</string>
+    <string name="status_battery">Monitor battery</string>
+    <string name="status_latitude">Latitude</string>
+    <string name="status_longitude">Longitude</string>
+    <string name="status_avg_speed">Average speed</string>
+    <string name="status_avg_hr">Average heart rate</string>
+    <string name="status_peak_hr">Peak heart rate</string>
+    <string name="status_not_connected">Not connected</string>
+    <string name="status_unnamed_monitor">Connected (unnamed)</string>
+    <string name="status_no_value">--</string>
+
     <!-- Map screen -->
     <string name="map_title">Map</string>
     <string name="map_current_location">Current location</string>

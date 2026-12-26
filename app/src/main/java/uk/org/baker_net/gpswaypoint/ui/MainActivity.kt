@@ -188,6 +188,10 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, MapActivity::class.java))
                 true
             }
+            R.id.action_status -> {
+                startActivity(Intent(this, StatusActivity::class.java))
+                true
+            }
             R.id.action_preferences -> {
                 startActivity(Intent(this, PreferencesActivity::class.java))
                 true

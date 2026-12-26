@@ -46,6 +46,10 @@ class HeartRateManager(
         /** Client Characteristic Configuration Descriptor – enables notifications. */
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
+        /** Standard BLE Battery Service and Battery Level characteristic. */
+        val BATTERY_SERVICE_UUID: UUID = UUID.fromString("0000180F-0000-1000-8000-00805f9b34fb")
+        val BATTERY_LEVEL_UUID: UUID = UUID.fromString("00002A19-0000-1000-8000-00805f9b34fb")
+
         /** BLE scan duration in milliseconds (30 s). */
         const val SCAN_TIMEOUT_MS = 30_000L
     }
@@ -63,6 +67,9 @@ class HeartRateManager(
          * @param connected true if just connected, false if disconnected.
          */
         fun onConnectionStateChanged(connected: Boolean, name: String?)
+
+        /** Called when the monitor's battery level (0-100 %) has been read. */
+        fun onBatteryLevel(percent: Int) {}
     }
 
     /**
@@ -138,7 +145,7 @@ class HeartRateManager(
                     return
                 }
                 Log.d(TAG, "Found HR device: ${result.device.address}")
-                deviceName = result.device.name
+                deviceName = result.device.name.orEmpty()
                 stopScan()
                 connectToDevice(result.device)
             }
@@ -272,6 +279,28 @@ class HeartRateManager(
         bluetoothGatt = null
     }
 
+    /**
+     * Requests a read of the monitor's battery level.  The result arrives via
+     * [HeartRateCallback.onBatteryLevel].  Does nothing if not connected or the
+     * monitor has no Battery Service.
+     */
+    fun readBatteryLevel() {
+        if (!hasBluetoothPermission()) return
+        val gatt = bluetoothGatt ?: return
+        val characteristic = gatt
+            .getService(BATTERY_SERVICE_UUID)
+            ?.getCharacteristic(BATTERY_LEVEL_UUID)
+            ?: return
+        @Suppress("MissingPermission")
+        gatt.readCharacteristic(characteristic)
+    }
+
+    private fun handleBatteryValue(uuid: UUID, value: ByteArray?, status: Int) {
+        if (uuid != BATTERY_LEVEL_UUID || status != BluetoothGatt.GATT_SUCCESS) return
+        val percent = value?.firstOrNull()?.toInt()?.and(0xFF) ?: return
+        if (percent <= 100) callback.onBatteryLevel(percent)
+    }
+
     // -------------------------------------------------------------------------
     // GATT Callback
     // -------------------------------------------------------------------------
@@ -317,7 +346,8 @@ class HeartRateManager(
             gatt.setCharacteristicNotification(characteristic, true)
 
             // Write 0x0001 to CCCD to enable server-side notifications
-            val cccd = characteristic.getDescriptor(CCCD_UUID) ?: return
+            val cccd = characteristic.getDescriptor(CCCD_UUID)
+                ?: run { readBatteryLevel(); return }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 @Suppress("MissingPermission")
                 gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
@@ -328,6 +358,37 @@ class HeartRateManager(
                 gatt.writeDescriptor(cccd)
             }
             Log.d(TAG, "Subscribed to HR notifications")
+        }
+
+        /**
+         * GATT allows only one operation at a time, so the first battery read
+         * waits until the notification subscription has been written.
+         */
+        override fun onDescriptorWrite(
+            gatt: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            status: Int
+        ) {
+            readBatteryLevel()
+        }
+
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) {
+            handleBatteryValue(characteristic.uuid, characteristic.value, status)
+        }
+
+        // Android 13+ override
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+            status: Int
+        ) {
+            handleBatteryValue(characteristic.uuid, value, status)
         }
 
         /**
