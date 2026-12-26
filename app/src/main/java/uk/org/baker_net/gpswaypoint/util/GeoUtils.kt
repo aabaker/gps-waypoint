@@ -147,6 +147,15 @@ object GeoUtils {
         }
 
     /**
+     * Formats a speed in metres per second as km/h or mph, to one decimal place.
+     */
+    fun formatSpeed(metresPerSecond: Float, units: UnitSystem = UnitSystem.METRIC): String =
+        when (units) {
+            UnitSystem.METRIC -> "%.1f km/h".format(metresPerSecond * 3.6)
+            UnitSystem.IMPERIAL -> "%.1f mph".format(metresPerSecond * 3600.0 / (FEET_PER_MILE * METRES_PER_FOOT))
+        }
+
+    /**
      * Formats a bearing in degrees to a cardinal/intercardinal compass label
      * (N, NE, E, SE, S, SW, W, NW) plus the numeric value.
      *

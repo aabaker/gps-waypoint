@@ -90,6 +90,13 @@
             android:label="@string/map_title"
             android:parentActivityName=".ui.MainActivity" />
 
+        <!-- Status screen: HR monitor, position and session averages -->
+        <activity
+            android:name=".ui.StatusActivity"
+            android:exported="false"
+            android:label="@string/status_title"
+            android:parentActivityName=".ui.MainActivity" />
+
         <!-- Foreground service that manages GPS location updates and recording -->
         <service
             android:name=".service.NavigationService"

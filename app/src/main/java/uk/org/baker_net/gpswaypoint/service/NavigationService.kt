@@ -19,6 +19,7 @@ import uk.org.baker_net.gpswaypoint.R
 import uk.org.baker_net.gpswaypoint.ble.HeartRateManager
 import uk.org.baker_net.gpswaypoint.data.HeartRateMonitorMode
 import uk.org.baker_net.gpswaypoint.data.PreferencesRepository
+import uk.org.baker_net.gpswaypoint.model.SessionStats
 import uk.org.baker_net.gpswaypoint.model.TrackPoint
 import uk.org.baker_net.gpswaypoint.model.Waypoint
 import uk.org.baker_net.gpswaypoint.ui.MainActivity
@@ -147,6 +148,22 @@ class NavigationService : Service() {
     /** The name of the connected HR monitor */
     var hrMonitorName: String? = null
 
+    /** Whether a HR monitor is connected right now */
+    var hrConnected: Boolean = false
+        private set
+
+    /** Battery level of the connected HR monitor, percent (null = unknown). */
+    var hrBatteryLevel: Int? = null
+        private set
+
+    /** Speed and heart-rate totals for the current (or last) session. */
+    private val stats = SessionStats()
+    private var statsLastLocation: Location? = null
+
+    val averageSpeedMps: Float? get() = stats.averageSpeedMps(SystemClock.elapsedRealtime())
+    val averageHeartRate: Int? get() = stats.averageHeartRate
+    val peakHeartRate: Int? get() = stats.peakHeartRate
+
     /** Whether the track recorder is active. */
     var isRecording: Boolean = false
         private set
@@ -155,7 +172,7 @@ class NavigationService : Service() {
     var isTracking = false
         private set
 
-    /** Cumulative distance travelled during the current recording in metres. */
+    /** Distance travelled since tracking or recording (whichever was last) started, metres. */
     var elapsedDistanceM: Float = 0f
         private set
 
@@ -179,6 +196,9 @@ class NavigationService : Service() {
 
     private val trackPoints = mutableListOf<TrackPoint>()
     private var lastRecordedLocation: Location? = null
+
+    /** Previous fix of the current session, used to accumulate elapsed distance. */
+    private var distanceLastLocation: Location? = null
 
     private lateinit var locationManager: LocationManager
 
@@ -247,7 +267,13 @@ class NavigationService : Service() {
             startForeground(NOTIFICATION_ID, buildNotification("Initialising…"))
             acquireWakeLock()
             startGps()
-            startHeartRateMonitor()
+            // A recording already owns the session totals and HR connection
+            if (!isRecording) {
+                resetStats()
+                elapsedDistanceM = 0f
+                distanceLastLocation = null
+                startHeartRateMonitor()
+            }
             isTracking = true
             handler.post(tickRunnable)
         }
@@ -258,6 +284,9 @@ class NavigationService : Service() {
         stopCompass()
         heartRateManager?.disconnect()
         lastHeartRate = null
+        hrConnected = false
+        hrBatteryLevel = null
+        stats.finish(SystemClock.elapsedRealtime())
         waypoints = emptyList()
         elapsedDistanceM = 0f
         gpsAccuracy = null
@@ -339,18 +368,24 @@ class NavigationService : Service() {
          *         appends a [TrackPoint] if recording.
          */
         override fun onLocationChanged(location: Location) {
-            val prev = lastLocation
             lastLocation = location
             gpsAccuracy = location.accuracy
             lastGpsTime = timeSource.markNow()
 
-            // Accumulate elapsed distance
-            if (prev != null) {
-                val delta = prev.distanceTo(location).toDouble()
-                if (isRecording) {
-                    elapsedDistanceM += delta.toFloat()
-                    maybeRecordTrackPoint(location)
-                }
+            stats.addFix(
+                statsLastLocation?.distanceTo(location) ?: 0f,
+                SystemClock.elapsedRealtime()
+            )
+            statsLastLocation = location
+
+            // Accumulate elapsed distance, measured only between fixes that
+            // belong to the current session
+            if (isTracking || isRecording) {
+                elapsedDistanceM += distanceLastLocation?.distanceTo(location) ?: 0f
+                distanceLastLocation = location
+            }
+            if (isRecording) {
+                maybeRecordTrackPoint(location)
             }
 
             // Auto-advance waypoint if within arrival radius
@@ -594,6 +629,8 @@ class NavigationService : Service() {
         trackPoints.clear()
         elapsedDistanceM = 0f
         lastRecordedLocation = null
+        distanceLastLocation = null
+        resetStats()
         isRecording = true
         if (!isTracking) {
             startForeground(NOTIFICATION_ID, buildNotification("Initialising…"))
@@ -602,6 +639,16 @@ class NavigationService : Service() {
             startHeartRateMonitor()
         }
         Log.d(TAG, "Recording started")
+    }
+
+    private fun resetStats() {
+        stats.reset()
+        statsLastLocation = null
+    }
+
+    /** Asks the HR monitor for a fresh battery reading. */
+    fun refreshHrBattery() {
+        if (hrConnected) heartRateManager?.readBatteryLevel()
     }
 
     /**
@@ -704,12 +751,18 @@ class NavigationService : Service() {
             override fun onHeartRate(bpm: Int) {
                 lastHeartRate = bpm
                 lastHeartRateTime = timeSource.markNow()
+                stats.addHeartRate(bpm)
                 onStateChanged?.invoke()
             }
             override fun onConnectionStateChanged(connected: Boolean, name: String?) {
                 Log.d(TAG, "HR monitor connected=$connected")
                 hrMonitorName = name
+                hrConnected = connected
+                if (!connected) hrBatteryLevel = null
                 onStateChanged?.invoke()
+            }
+            override fun onBatteryLevel(percent: Int) {
+                hrBatteryLevel = percent
             }
         })
         val targetAddress = if (preference.mode == HeartRateMonitorMode.DEVICE)

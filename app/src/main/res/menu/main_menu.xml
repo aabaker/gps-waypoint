@@ -24,6 +24,12 @@
         android:title="@string/menu_map"
         app:showAsAction="never" />
 
+    <!-- Opens the status screen (HR monitor, position, averages) -->
+    <item
+        android:id="@+id/action_status"
+        android:title="@string/menu_status"
+        app:showAsAction="never" />
+
     <!-- Opens the preferences screen (units, heart rate monitor selection) -->
     <item
         android:id="@+id/action_preferences"
