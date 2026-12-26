@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.viewModels
@@ -50,6 +51,7 @@ class PreferencesActivity : AppCompatActivity() {
         setupUnitsRadioGroup()
         setupMapBackgroundRadioGroup()
         setupMonitorSpinner()
+        setupBatteryPromptButton()
         setupSaveButton()
         observeViewModel()
     }
@@ -140,6 +142,35 @@ class PreferencesActivity : AppCompatActivity() {
             }
             if (indexToSelect >= 0) {
                 binding.spinnerHrMonitor.setSelection(indexToSelect)
+            }
+        }
+    }
+
+    /**
+     * Wires the "Show battery prompt again" button. Tapping it clears the
+     * "prompt already shown" flag used by [MainActivity] so the battery
+     * optimisation dialog is offered again the next time recording starts.
+     * This takes effect immediately and is independent of the Save button.
+     * If the app is already exempt the prompt would never appear, so the user
+     * is told that instead and the flag is left alone.
+     *
+     * Input:  none
+     * Output: On click, flag cleared (or an explanatory toast shown).
+     */
+    private fun setupBatteryPromptButton() {
+        binding.btnResetBatteryPrompt.setOnClickListener {
+            val pm = getSystemService(POWER_SERVICE) as PowerManager
+            if (pm.isIgnoringBatteryOptimizations(packageName)) {
+                Toast.makeText(
+                    this, getString(R.string.preferences_battery_already_exempt), Toast.LENGTH_LONG
+                ).show()
+            } else {
+                getSharedPreferences(MainActivity.UI_PREFS, MODE_PRIVATE).edit()
+                    .remove(MainActivity.KEY_BATTERY_PROMPT_SHOWN)
+                    .apply()
+                Toast.makeText(
+                    this, getString(R.string.preferences_battery_reset_done), Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

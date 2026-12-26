@@ -49,6 +49,14 @@
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Partial wake lock held only while navigating/recording, so the CPU keeps
+         running (and the OS is less likely to kill us) with the screen off -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Lets the app ask the user to exempt it from battery optimisation
+         (Doze / App Standby) so recording survives with the screen off -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

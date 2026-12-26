@@ -6,6 +6,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.PowerManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.appcompat.app.AlertDialog
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.Toast
@@ -33,6 +37,14 @@ import uk.org.baker_net.gpswaypoint.util.GeoUtils
  *   5. Shut down cleanly if location permission is denied.
  */
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        /** SharedPreferences file for tiny UI-only flags. */
+        const val UI_PREFS = "ui_prefs"
+
+        /** Set once the battery-optimisation exemption dialog has been shown. */
+        const val KEY_BATTERY_PROMPT_SHOWN = "battery_prompt_shown"
+    }
 
     // -------------------------------------------------------------------------
     // View binding & ViewModel
@@ -169,7 +181,7 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             R.id.action_toggle_record -> {
-                viewModel.toggleRecording()
+                onToggleRecordingRequested()
                 true
             }
             R.id.action_map -> {
@@ -236,14 +248,22 @@ class MainActivity : AppCompatActivity() {
     // -------------------------------------------------------------------------
 
     /**
-     * Starts the [NavigationService] as a foreground service and binds to it.
+     * Starts the [NavigationService] and binds to it.
+     *
+     * A plain started service is used here rather than startForegroundService():
+     * the service only promotes itself to the foreground (startForeground) when
+     * tracking or recording begins, and startForegroundService() obliges it to
+     * do so within about 10 seconds or the system throws
+     * ForegroundServiceDidNotStartInTimeException. Starting from a visible
+     * activity is always permitted, and the service later calls startForeground()
+     * in response to a user action while the app is in the foreground.
      *
      * Input:  none
      * Output: Service started; [serviceConnection] callback will fire.
      */
     private fun startNavigationService() {
         val intent = Intent(this, NavigationService::class.java)
-        startForegroundService(intent)
+        startService(intent)
         bindNavigationService()
     }
 
@@ -256,6 +276,77 @@ class MainActivity : AppCompatActivity() {
     private fun bindNavigationService() {
         val intent = Intent(this, NavigationService::class.java)
         bindService(intent, serviceConnection, BIND_AUTO_CREATE)
+    }
+
+    // -------------------------------------------------------------------------
+    // Battery optimisation exemption
+    // -------------------------------------------------------------------------
+
+    /**
+     * Handles a request from the user to start or stop recording. When starting,
+     * first makes sure the user has been offered the battery-optimisation
+     * exemption, then toggles recording as before.
+     *
+     * Input:  none
+     * Output: Recording toggled; exemption dialog may be shown (at most once).
+     */
+    private fun onToggleRecordingRequested() {
+        if (navigationService?.isRecording != true) {
+            maybeRequestBatteryOptimisationExemption()
+        }
+        viewModel.toggleRecording()
+    }
+
+    /**
+     * Asks the user to exempt the app from battery optimisation, so the OS is
+     * much less likely to stop the recording service when the screen is off.
+     * Does nothing if the app is already exempt, or if the user has already
+     * been asked once (so a refusal is not nagged about on every recording).
+     *
+     * Input:  none
+     * Output: Explanatory dialog shown, leading to the system exemption prompt.
+     */
+    private fun maybeRequestBatteryOptimisationExemption() {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+
+        val prefs = getSharedPreferences(UI_PREFS, MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_BATTERY_PROMPT_SHOWN, false)) return
+        prefs.edit().putBoolean(KEY_BATTERY_PROMPT_SHOWN, true).apply()
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.battery_prompt_title)
+            .setMessage(R.string.battery_prompt_message)
+            .setPositiveButton(R.string.battery_prompt_continue) { _, _ ->
+                launchBatteryOptimisationRequest()
+            }
+            .setNegativeButton(R.string.battery_prompt_not_now, null)
+            .show()
+    }
+
+    /**
+     * Launches the system dialog asking the user to allow the app to ignore
+     * battery optimisation, falling back to the general battery-optimisation
+     * settings list if the direct dialog is unavailable on this device.
+     *
+     * Input:  none
+     * Output: A system settings/dialog activity is started.
+     */
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun launchBatteryOptimisationRequest() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            )
+        } catch (e: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (e2: ActivityNotFoundException) {
+                Toast.makeText(this, "Battery settings unavailable on this device", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -272,7 +363,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupClickListeners() {
         binding.btnPrevWaypoint.setOnClickListener { viewModel.previousWaypoint() }
         binding.btnNextWaypoint.setOnClickListener { viewModel.nextWaypoint()  }
-        binding.btnRecord.setOnClickListener { viewModel.toggleRecording() }
+        binding.btnRecord.setOnClickListener { onToggleRecordingRequested() }
         binding.btnTrack.setOnClickListener { viewModel.toggleTrack() }
     }
 

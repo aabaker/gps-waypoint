@@ -52,4 +52,12 @@
     <string name="preferences_save">Save</string>
     <string name="preferences_saved_toast">Preferences saved</string>
     <string name="preferences_bluetooth_permission_missing">Bluetooth permission needed to scan for monitors</string>
+    <string name="preferences_battery_label">Battery</string>
+    <string name="preferences_battery_reset">Show battery prompt again</string>
+    <string name="preferences_battery_reset_done">The battery prompt will be shown the next time you start recording</string>
+    <string name="preferences_battery_already_exempt">This app is already exempt from battery optimisation</string>
+    <string name="battery_prompt_title">Keep recording with the screen off</string>
+    <string name="battery_prompt_message">To record reliably while your screen is off, Android needs to let this app ignore battery optimisation. On the next screen, choose Allow.</string>
+    <string name="battery_prompt_continue">Continue</string>
+    <string name="battery_prompt_not_now">Not now</string>
 </resources>

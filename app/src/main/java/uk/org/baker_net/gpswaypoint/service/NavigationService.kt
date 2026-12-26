@@ -78,6 +78,15 @@ class NavigationService : Service() {
 
         /** The proportion of the new value that is used in the bearing rolling average */
         const val BEARING_UPDATE_PROPORTION = 0.15f
+
+        /** Tag identifying our wake lock in `adb shell dumpsys power`. */
+        private const val WAKE_LOCK_TAG = "gpswaypoint:navigation"
+
+        /**
+         * Safety timeout for the wake lock so a missed release can never drain the
+         * battery indefinitely. Longer than any realistic single outing.
+         */
+        private const val WAKE_LOCK_TIMEOUT_MS = 24L * 60 * 60 * 1000
     }
 
     // -------------------------------------------------------------------------
@@ -172,6 +181,9 @@ class NavigationService : Service() {
     private var lastRecordedLocation: Location? = null
 
     private lateinit var locationManager: LocationManager
+
+    /** Partial wake lock held while tracking/recording; null when not held. */
+    private var wakeLock: PowerManager.WakeLock? = null
     private lateinit var sensorManager: SensorManager
 
     private var accelerometerValues: FloatArray? = null
@@ -223,6 +235,7 @@ class NavigationService : Service() {
 
     override fun onDestroy() {
         Log.d(TAG, "Service destroyed")
+        releaseWakeLock()
         if (!isTracking && !isRecording) {
             unregisterReceiver(locationModeReceiver)
         }
@@ -232,6 +245,7 @@ class NavigationService : Service() {
     fun startTracking() {
         if (!isTracking) {
             startForeground(NOTIFICATION_ID, buildNotification("Initialising…"))
+            acquireWakeLock()
             startGps()
             startHeartRateMonitor()
             isTracking = true
@@ -249,7 +263,39 @@ class NavigationService : Service() {
         gpsAccuracy = null
         isTracking = false
         handler.removeCallbacks(tickRunnable)
+        releaseWakeLock()
         leaveForeground()
+    }
+
+    /**
+     * Acquires a partial wake lock so the CPU is not suspended while the screen
+     * is off. Without it the 1 Hz tick and BLE/GPS callbacks can be delayed, and
+     * aggressive battery managers are more willing to stop the process.
+     * Safe to call repeatedly; does nothing if the lock is already held.
+     *
+     * Input:  none
+     * Output: [wakeLock] held (with a safety timeout) until [releaseWakeLock].
+     */
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
+            setReferenceCounted(false)
+            acquire(WAKE_LOCK_TIMEOUT_MS)
+        }
+        Log.d(TAG, "Wake lock acquired")
+    }
+
+    /**
+     * Releases the partial wake lock if it is held.
+     *
+     * Input:  none
+     * Output: [wakeLock] released and cleared.
+     */
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        Log.d(TAG, "Wake lock released")
     }
 
     private val tickRunnable = object : Runnable {
@@ -551,6 +597,7 @@ class NavigationService : Service() {
         isRecording = true
         if (!isTracking) {
             startForeground(NOTIFICATION_ID, buildNotification("Initialising…"))
+            acquireWakeLock()
             startGps()
             startHeartRateMonitor()
         }
